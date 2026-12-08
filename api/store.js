@@ -1,11 +1,11 @@
-import {shopConfig,storefront,productsQuery,normalizeProduct,validLines,sameOrigin} from '../lib/shopify.js';
+import {shopConfig,storefront,productsQuery,normalizeProduct,validLines,sameOrigin,logShopifyFailure} from '../lib/shopify.js';
 export async function GET(){
   try{
     if(!shopConfig())return Response.json({mode:'mock'},{headers:{'Cache-Control':'no-store'}});
     let products=[],after=null;
     do{const data=await storefront(productsQuery,{after});products.push(...data.products.nodes.filter(p=>p.variants.nodes.length).map(normalizeProduct));after=data.products.pageInfo.hasNextPage?data.products.pageInfo.endCursor:null;}while(after);
     return Response.json({mode:'live',products},{headers:{'Cache-Control':'public, s-maxage=60, stale-while-revalidate=120'}});
-  }catch{console.error('Storefront catalog request failed');return Response.json({error:'The collection is temporarily unavailable.'},{status:503});}
+  }catch(error){logShopifyFailure('catalog',error);return Response.json({error:'The collection is temporarily unavailable.'},{status:503});}
 }
 export async function POST(request){
   if(!sameOrigin(request))return Response.json({error:'Request not allowed.'},{status:403});
@@ -18,5 +18,6 @@ export async function POST(request){
     if(result.userErrors?.length||result.warnings?.length)return Response.json({error:[...(result.userErrors||[]),...(result.warnings||[])].map(e=>e.message).join(' ')},{status:422});
     if(!result.cart?.checkoutUrl||new URL(result.cart.checkoutUrl).protocol!=='https:')throw Error();
     return Response.json({checkoutUrl:result.cart.checkoutUrl},{headers:{'Cache-Control':'no-store'}});
-  }catch{console.error('Storefront checkout request failed');return Response.json({error:'Checkout is temporarily unavailable. Please try again.'},{status:503});}
+  }catch(error){logShopifyFailure('checkout',error);return Response.json({error:'Checkout is temporarily unavailable. Please try again.'},{status:503});}
 }
+

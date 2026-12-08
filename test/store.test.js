@@ -17,3 +17,16 @@ test('Shopify inventory warnings stop silent checkout substitutions',async()=>{c
 test('contact never claims delivery when unconfigured',async()=>{assert.equal((await (await contactConfig()).json()).available,false);assert.equal((await contactPost(req({}))).status,503);});
 test('contact reports upstream failure honestly',async()=>{process.env.CONTACT_WEBHOOK_URL='https://example.com/hook';global.fetch=async()=>new Response('',{status:500});const r=await contactPost(req({name:'Test',email:'test@example.com',topic:'Product question',message:'This is a test inquiry.'}));assert.equal(r.status,502);});
 test('cart storage rejects malformed quantities',()=>assert.deepEqual(cleanCart([{variantId:'x',quantity:-1},{variantId:'y',quantity:2}]),[{variantId:'y',quantity:2}]));
+test('catalog diagnostics identify configuration errors without disclosing values',async()=>{
+  config();process.env.SHOPIFY_STORE_DOMAIN='https://private-store.myshopify.com/';
+  const logs=[],oldError=console.error;console.error=(...args)=>logs.push(args);
+  try{const response=await GET();assert.equal(response.status,503);assert.equal(logs[0][1].code,'INVALID_STORE_DOMAIN');assert.doesNotMatch(JSON.stringify(logs),/private-store|test-only/);assert.deepEqual(await response.json(),{error:'The collection is temporarily unavailable.'});}
+  finally{console.error=oldError;}
+});
+test('Shopify GraphQL diagnostics retain codes but exclude upstream messages and tokens',async()=>{
+  config();global.fetch=async()=>Response.json({errors:[{message:'secret test-only test.myshopify.com',extensions:{code:'MAX_COMPLEXITY_EXCEEDED',cost:2001,maxCost:1000,extra:'test-only'}}]});
+  const logs=[],oldError=console.error;console.error=(...args)=>logs.push(args);
+  try{assert.equal((await GET()).status,503);assert.equal(logs[0][1].errors[0].code,'MAX_COMPLEXITY_EXCEEDED');assert.doesNotMatch(JSON.stringify(logs),/test-only|test.myshopify.com|secret/);}
+  finally{console.error=oldError;}
+});
+
